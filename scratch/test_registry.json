@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "tests": [
     {
+      "path": "scratch/test_risk_audit_shadow.mjs",
+      "purpose": "Shadow risk audit scope, protection, dependency, receipt, authorization, base and fail-closed contracts",
+      "suite": "supplemental"
+    },
+    {
       "path": "scratch/test_full_inspection_quiet_runner.mjs",
       "purpose": "Quiet Full Inspection summary, external log boundary and metric extraction contract",
       "suite": "supplemental"
