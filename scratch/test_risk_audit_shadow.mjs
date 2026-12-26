@@ -54,6 +54,10 @@ assert.deepEqual(parseNameStatus('M\tscratch/a.mjs\nD\tscratch/b.mjs\nR100\tscra
     { status: 'D', paths: ['scratch/b.mjs'] },
     { status: 'R', paths: ['scratch/old.mjs', 'scratch/new.mjs'] },
 ]);
+assert.deepEqual(parseNameStatus('M\0manual/日本語.md\0D\0scratch/gone.mjs\0'), [
+    { status: 'M', paths: ['manual/日本語.md'] },
+    { status: 'D', paths: ['scratch/gone.mjs'] },
+]);
 
 const clean = auditSnapshot(snapshot(), declaration, digest);
 assert.equal(clean.declarationValid, true);
@@ -112,8 +116,8 @@ const impact = analyzeStaticImpact({
     changedFiles: ['scratch/changed.mjs'],
     sourceFor: (file) => ({
         'scratch/changed.mjs': 'export const value = 1;',
-        'scratch/direct.mjs': "import './changed.mjs';",
-        'scratch/indirect.mjs': "import './direct.mjs';",
+        'scratch/direct.mjs': ['import', " './changed.mjs';"].join(''),
+        'scratch/indirect.mjs': ['import', " './direct.mjs';"].join(''),
     })[file],
 });
 assert.deepEqual(impact.direct, ['scratch/direct.mjs']);
@@ -123,10 +127,10 @@ const unresolvedImpact = analyzeStaticImpact({
     root: process.cwd(),
     trackedFiles: ['scratch/changed.mjs', 'scratch/dynamic.mjs'],
     changedFiles: ['scratch/changed.mjs'],
-    sourceFor: (file) => file.endsWith('dynamic.mjs') ? "await import(runtimePath);" : 'export const value = 1;',
+    sourceFor: (file) => file.endsWith('dynamic.mjs') ? ['await import', '(runtimePath);'].join('') : 'export const value = 1;',
 });
 assert.equal(unresolvedImpact.complete, false);
 assert.ok(unresolvedImpact.unresolved.includes('scratch/dynamic.mjs'));
 assert.deepEqual(mergeImpactAnalyses(impact, unresolvedImpact).complete, false);
 
-console.log('Risk audit shadow: 30 assertions passed.');
+console.log('Risk audit shadow: 31 assertions passed.');

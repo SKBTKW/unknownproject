@@ -21,6 +21,7 @@ const PROTECTED_PATTERNS = [
 ];
 const IMPORT_PATTERN = /(?:import|export)\s+(?:[^'";]*?\s+from\s*)?['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)|\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
 const SOURCE_EXTENSIONS = ['', '.mjs', '.js', '.json', '.py', '.ts'];
+const SOURCE_FILE = /\.(?:mjs|cjs|js|py|ts)$/;
 
 function git(args, cwd) {
     return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
@@ -31,6 +32,24 @@ function sha256(data) {
 }
 
 export function parseNameStatus(output) {
+    if (output.includes('\0')) {
+        const tokens = output.split('\0').filter(Boolean);
+        const parsed = [];
+        for (let index = 0; index < tokens.length;) {
+            const status = tokens[index++];
+            if (status.startsWith('R') || status.startsWith('C')) {
+                const oldPath = tokens[index++];
+                const newPath = tokens[index++];
+                if (!oldPath || !newPath) throw new Error(`INVALID_RENAME_STATUS:${status}`);
+                parsed.push({ status: status[0], paths: [oldPath, newPath] });
+            } else {
+                const file = tokens[index++];
+                if (!file) throw new Error(`INVALID_NAME_STATUS:${status}`);
+                parsed.push({ status: status[0], paths: [file] });
+            }
+        }
+        return parsed;
+    }
     return output.split(/\r?\n/).filter(Boolean).map((line) => {
         const [status, ...paths] = line.split('\t');
         if (!status || paths.length === 0) throw new Error(`INVALID_NAME_STATUS:${line}`);
@@ -75,7 +94,7 @@ function staticDependencies(source, fromFile) {
     const dependencies = new Set();
     let dynamicUnresolved = false;
     for (const match of source.matchAll(IMPORT_PATTERN)) {
-        const specifier = match[1] || match[2] || match[3];
+        const specifier = (match[1] || match[2] || match[3]).split(/[?#]/, 1)[0];
         if (!specifier?.startsWith('.')) continue;
         const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), specifier));
         if (base.startsWith('../') || base === '..') {
@@ -107,6 +126,7 @@ export function analyzeStaticImpact({ root, trackedFiles, changedFiles, sourceFo
     let complete = true;
     const unresolved = [];
     for (const file of tracked) {
+        if (!SOURCE_FILE.test(file)) continue;
         const source = sourceFor(file);
         if (source === null) continue;
         const parsed = staticDependencies(source, file);
@@ -284,15 +304,15 @@ function collectSnapshot(root, declaration, receiptPath) {
         execFileSync('git', ['merge-base', '--is-ancestor', baseCommit, 'HEAD'], { cwd: root, stdio: 'ignore' });
         baseAncestor = true;
     } catch {}
-    const nameStatus = git(['diff', '--name-status', '--no-renames', baseCommit], root);
+    const nameStatus = execFileSync('git', ['diff', '--name-status', '--no-renames', '-z', baseCommit], { cwd: root, encoding: 'utf8', windowsHide: true });
     const changes = parseNameStatus(nameStatus);
     const untracked = git(['ls-files', '--others', '--exclude-standard'], root).split(/\r?\n/).filter(Boolean);
     for (const file of untracked) changes.push({ status: 'A', paths: [file] });
-    const trackedFiles = [...git(['ls-files'], root).split(/\r?\n/).filter(Boolean), ...untracked];
+    const trackedFiles = [...git(['ls-files'], root).split(/\r?\n/).filter((file) => SOURCE_FILE.test(file)), ...untracked.filter((file) => SOURCE_FILE.test(file))];
     const changedFiles = normalizedChanges(changes).map(({ file }) => file);
     const beforeImpact = analyzeStaticImpact({
         root,
-        trackedFiles: git(['ls-tree', '-r', '--name-only', baseCommit], root).split(/\r?\n/).filter(Boolean),
+        trackedFiles: git(['ls-tree', '-r', '--name-only', baseCommit], root).split(/\r?\n/).filter((file) => SOURCE_FILE.test(file)),
         changedFiles,
         sourceFor: (file) => readGitFile(baseCommit, file, root),
     });
